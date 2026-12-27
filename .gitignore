@@ -1,0 +1,28 @@
+# Virtual environments
+.venv/
+venv/
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Local data, traces, and logs
+*.sqlite
+*.sqlite3
+*.db
+trace_logs/
+*.log
+
+# OS/editor noise
+.DS_Store
+.idea/
+.vscode/

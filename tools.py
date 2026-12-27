@@ -181,4 +181,109 @@ def pubmed_search(query: str, max_results: int = 5) -> list[PubMedResult]:
 
     ## Add and understand Gnomad lookup functions
 
+#---------------------------------------------------------------------------------
+# GnomAD helpers
+#---------------------------------------------------------------------------------
 
+def _gnomad_query(query: str, variables: dict[str, Any]) -> dict[str, Any]:
+    """POST a GraphQL query to gnomAD and return the `data` block."""
+    try:
+        response = httpx.post(
+            GNOMAD_URL,
+            json = {"query": query, "variables": variables},
+            timeout = 30.0,
+        )
+        response.raise_for_status()
+    except httpx.HTTPError as e:
+        raise ToolError(f"gnomAD request failed: {e}") from e
+    payload = response.json()
+    if payload.get("errors"):
+        raise ToolError(f"gnomAD returned errors: {payload['errors']}")
+    return payload.get("data")
+
+### QUERY STRING
+
+_GNOMAD_VARIANT_QUERY = """
+query Variant($variantId: String!, $dataset: DatasetId!) { 
+  variant(variantId: $variantId, dataset: $dataset) {
+    variant_id
+    rsids
+    exome {
+      ac
+      an
+      af
+      populations { id ac an }
+    }
+    genome {
+      ac
+      an
+      af
+      populations { id ac an }
+    }
+  }
+}
+"""
+
+### RSID SEARCH QUERY, used to find gnomAD variant IDs via rsID
+_GNOMAD_RSID_SEARCH_QUERY = """
+query SearchRsid($query: String!, $dataset: DatasetId!) {
+  variant_search(query: $query, dataset: $dataset) {
+    variant_id
+  }
+}
+"""
+
+
+## Optimization ask: Input should be flexible to accept either rsID or gnomAD variant ID
+## formats, modularize this.
+
+def resolve_gnomad_rsid(rsID: str, dataset: str = "gnomad_r4") -> str:
+    """Resolve an rsID to a gnomAD variant ID."""
+    data = _gnomad_query(
+        _GNOMAD_RSID_SEARCH_QUERY,
+        {"query": rsID, "dataset": dataset},
+    )
+    variant_list = [v["variant_id"] for v in (data.get("variant_search") or [])]
+    if not variant_list:
+        raise ToolError(f"gnomAD returned no variant for rsID {rsID!r}")
+    return variant_list[0]
+
+## Avoid using rsID for lookup, not supported by gnomAD searcg API's anymore
+def lookup_gnomad(rsID: str, dataset: str = "gnomad_r4") -> PopulationFrequency:
+    """Return population allele frequencies for a variant from gnomAD"""
+    variantID = resolve_gnomad_rsid(rsID, dataset)
+    data = _gnomad_query(
+        _GNOMAD_VARIANT_QUERY,
+        {"variantId": variantID, "dataset": dataset},
+    )
+    variant = data.get("variant")
+    if variant is None:
+        raise ToolError(f"gnomAD returned no variant for {variantID!r}")
+
+    def _population_afs(seq: dict[str, Any] | None) -> dict[str, float]:
+        """Logic to calculate exome and genome allele frequencies downstream"""
+    
+        out: dict[str, float] = {}
+        if not seq:
+            return out
+        for pop in seq.get("populations") or []:
+            an = pop.get("an")
+            ac = pop.get("ac")
+            if an and ac is not None and an  > 0:
+                out[pop["id"]] = ac / an
+        return out
+
+    exome = variant.get("exome") or {}
+    genome = variant.get("genome") or {}
+
+    return PopulationFrequency(
+        variant_id=variant.get("variant_id", variantID),
+        rsids=variant.get("rsids") or [],
+        exome_ac=exome.get("ac"),
+        exome_an=exome.get("an"),
+        exome_af=exome.get("af"),
+        genome_ac=genome.get("ac"),
+        genome_an=genome.get("an"),
+        genome_af=genome.get("af"),
+        populations={**_population_afs(exome), **_population_afs(genome)},
+    )

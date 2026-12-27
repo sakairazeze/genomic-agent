@@ -11,7 +11,7 @@ from schemas import VariantReport
 from tools import lookup_gnomad, lookup_clinvar, pubmed_search
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
-logfire.configure()
+logfire.configure(send_to_logfire="if-token-present")
 logfire.instrument_pydantic_ai()
 
 INSTRUCTIONS = """
@@ -53,9 +53,7 @@ def count_retries(result) -> int:
 
 if __name__ == "__main__":
     result = agent.run_sync(
-        "Produce a VariantReport for rs113993960. Do not call any tools yet; "
-        "mark anything you cannot support as insufficient evidence, and put "
-        "what you would look up in reasoning_trace.",
+        "Look up rs113993960 and return a VariantReport",
         usage_limits=UsageLimits(request_limit=4, cost_limit=0.25),
     )
     print(result.output.model_dump_json(indent=2))

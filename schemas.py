@@ -7,7 +7,6 @@ class Variant(BaseModel):
     position: int = Field(gt=0)
     gene: str
 
-
 class EvidenceItem(BaseModel):
     source: Literal["clinvar", "gnomad", "pubmed", "hpo", "trial"]
     claim: str
@@ -49,4 +48,6 @@ class PubMedResult(BaseModel):
     pubdate: str | None = None
     source: str | None = None
 
-    
+class Critique(BaseModel):
+    unsupported_claims: list[str]
+    suggested_corrections: list[str]

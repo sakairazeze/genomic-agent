@@ -82,12 +82,21 @@ def lookup_clinvar(rsid: str) -> ClinVarLookup:
     # and retrieves the search results as a JSON object.
     search = _ncbi_get(
         "esearch.fcgi",
-        {"db": "clinvar", "term": resolve_gnomad_rsid(rsid), "retmax": 5},
+        {"db": "clinvar", "term": rsid, "retmax": 5},
     )
+    print(search)
     id_list = (search.get("esearchresult") or {}).get("idlist") or []
     if not id_list:
-
-        raise ToolError(f"Clinvar returned no variation for rsID: {rsid}")
+        ## Try search with corresponding gnomAD ID if available
+        gnomad_id = resolve_gnomad_rsid(rsid)
+        if gnomad_id:
+            search = _ncbi_get(
+                "esearch.fcgi",
+                {"db": "clinvar", "term": gnomad_id, "retmax": 5},
+            )
+            id_list = (search.get("esearchresult") or {}).get("idlist") or []
+        if not id_list:
+            raise ToolError(f"Clinvar returned no variation for rsID: {rsid}")
 
     summary = _ncbi_get("esummary.fcgi", {"db": "clinvar", "id": ",".join(id_list)})
     result = summary.get("result") or {}

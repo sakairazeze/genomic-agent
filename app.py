@@ -1,14 +1,20 @@
 """app.py — minimal Gradio UI for the VariantReport agent."""
 from __future__ import annotations
+from pathlib import Path
+from dotenv import load_dotenv
+import os
 
 import gradio as gr
 from pydantic_ai import UsageLimits
 
 from agent import agent
 from schemas import VariantReport
+import sqlite3
+
+load_dotenv(dotenv_path=Path(__file__).parent / ".env")
+database_path = Path(__file__).parent / os.environ.get("VARIANT_REPORT_DB")
 
 USAGE_LIMITS = UsageLimits(request_limit=4, cost_limit=0.25)
-
 
 class GenomicAgent:
     def __init__(self, system_prompt="Enter an rsID or gnomAD variant ID"):
@@ -20,7 +26,46 @@ class GenomicAgent:
             result = agent.run_sync(user_input, usage_limits=USAGE_LIMITS)
         except Exception as e:
             return f"[error calling model: {e}]"
+        
+        # Write the variant report to a history database
+        _write_to_db(result.output)
         return result.output.model_dump_json(indent=2), _render_markdown(result.output)
+
+def _write_to_db(report: VariantReport):
+    conn = sqlite3.connect(database_path)
+    cursor = conn.cursor()
+
+    # Create the VariantReports table if it doesn't exist yet
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS VariantReports (
+        reportID INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        rsid STRING NOT NULL,
+        chromosome STRING,
+        position INTEGER,
+        gene STRING,
+        requires_human_review BOOLEAN,
+        provisional_classification STRING,
+        confidence REAL,
+        reasoning_trace LIST
+    )
+    """)
+
+
+    # Insert a single record
+    variant = report.variant
+    cursor.execute("""
+        INSERT INTO VariantReports 
+        (rsid, chromosome, position, gene, requires_human_review, provisional_classification, confidence, reasoning_trace) 
+        VALUES 
+        (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (variant.rsid, variant.chromosome, variant.position, variant.gene, report.requires_human_review, report.provisional_classification, report.confidence, ' '.join(report.reasoning_trace))
+    )
+
+    print(f"Successfully wrote variant {variant.rsid} to database")
+    conn.commit()
+    conn.close()
 
 def _render_markdown(report: VariantReport) -> str:
     lines = [
